@@ -1,98 +1,59 @@
-﻿using Microsoft.AspNetCore.Http;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using MyFirstApi.Data;
-using MyFirstApi.Models;
-using MyFirstApi.Services;
 using MyFirstApi.DTOs;
-namespace MyFirstApi.Controllers
+using MyFirstApi.Interfaces;
+
+[ApiController]
+[Route("api/[controller]")]
+[Authorize]
+public class UsersController : ControllerBase
 {
-    [Route("api/[controller]")]
-    [ApiController]
-    public class UsersController : ControllerBase
+    private readonly IUserRepository _repository;
+
+    public UsersController(IUserRepository repository)
     {
-        private readonly UserService _service;
-        public UsersController(UserService service) => _service = service;
-        
-       
-        [HttpPost("register")]
-        public async Task<IActionResult> Register(UserDto dto)
-        {
-            var user = new User
-            {
-                UserName = dto.UserName,
-                Address = dto.Address,
-                Age = dto.Age
-            };
+        _repository = repository;
+    }
 
-            await _service.RegisterAsync(user, dto.Password);
+    [HttpGet]
+    public async Task<IActionResult> GetUsers() => Ok(await _repository.GetAllAsync());
 
-            return Ok(new { message = "User registered successfully" });
-        }
+    [HttpGet("{id}")]
+    public async Task<IActionResult> GetUser(string id)
+    {
+        var user = await _repository.GetByIdAsync(id);
+        return user == null ? NotFound() : Ok(user);
+    }
 
-        [HttpPost("login")]
-        public async Task<IActionResult> Login(LoginDto dto)
-        {
-            var user = await _service.LoginAsync(dto.UserName, dto.Password);
-            // Usually, you would generate a JWT token here
-            return Ok(new { user.UserName, user.Role });
-        }
+    [HttpPost]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> CreateUser(RegisterDto dto)
+    {
+        var result = await _repository.CreateAsync(dto);
+        if (!result.Succeeded) return BadRequest(result.Errors);
+        return Ok("User created");
+    }
 
-        [HttpPost("assign-role")]
-        public async Task<IActionResult> AssignRole(int userId, string role)
-        {
-            await _service.AssignRoleAsync(userId, role);
-            return Ok("Role assigned successfully");
-        }
+    [HttpPost("change-role")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> ChangeRole(string userId, string newRole)
+    {
+        var success = await _repository.ChangeRoleAsync(userId, newRole);
+        return success ? Ok("Role updated") : NotFound();
+    }
 
-        [HttpGet]
-        public async Task<ActionResult<IEnumerable<User>>> GetAll()
-        {
-            var users = await _service.GetUsersAsync();
-            if (users == null) return NotFound();
-            return Ok(users); // 200 OK
-        }
+    [HttpPut("{id}")]
+    public async Task<IActionResult> Update(string id, [FromBody] UpdateUserDto dto)
+    {
+        var success = await _repository.UpdateAsync(id, dto);
+        return success ? Ok("Updated") : NotFound();
+    }
 
-        [HttpGet("{id}")]
-        public async Task<ActionResult<User>> GetById(int id)
-        {
-            var user = await _service.GetUserByIdAsync(id);
-
-            if (user == null)
-            {
-                return NotFound(); 
-            }
-
-            return Ok(user);
-        }
-
-        [HttpPost("CreateUser")]
-        public async Task<IActionResult> Create(User user)
-        {
-            await _service.CreateUserAsync(user);
-            return Created();
-        }
-
-        [HttpPut("{id}")]
-        public async Task<IActionResult> Update(int id, User user)
-        {
-            try
-            {
-                await _service.UpdateUserAsync(id, user);
-                return Ok(new { message = "User updated successfully!" });
-            }
-            catch (Exception ex)
-            {
-                return BadRequest(new { error = ex.Message });
-            }
-        }
-
-        [HttpDelete("{id}")]
-        public async Task<IActionResult> Delete(int id)
-        {
-            await _service.DeleteUserAsync(id);
-            return NoContent(); 
-        }
+    [HttpDelete("{id}")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Delete(string id)
+    {
+        var success = await _repository.DeleteAsync(id);
+        return success ? NoContent() : NotFound();
     }
 }
-
